@@ -581,6 +581,94 @@ describe(
       role: "cook",
       name: "Legacy Cook",
     });
+
+    const leftover = await db
+      .select({ role: users.role, passwordHash: users.passwordHash })
+      .from(users)
+      .where(eq(users.id, "u-legacy-mixed"));
+    expect(leftover[0]).toMatchObject({
+      role: "viewer",
+      passwordHash: null,
+    });
+  });
+
+  it("does not restore cook on a second reset after staff demoted the survivor", async () => {
+    const { db, users } = await import("@/lib/db");
+    const { POST: forgot } = await import(
+      "@/app/api/auth/forgot-password/route"
+    );
+    const { POST: reset } = await import("@/app/api/auth/reset-password/route");
+    const { authorizeCredentials } = await import("@/lib/auth/credentials");
+    const { hashPassword } = await import("@/lib/auth/password");
+
+    await db.insert(users).values({
+      id: "u-legacy-mixed",
+      email: "Dup.Cook@Example.COM",
+      name: "Legacy Cook",
+      role: "cook",
+      passwordHash: null,
+    });
+    await db.insert(users).values({
+      id: "u-dup-lower",
+      email: "dup.cook@example.com",
+      name: "Cook",
+      role: "viewer",
+      passwordHash: await hashPassword("first-pass-1"),
+      passwordUpdatedAt: new Date(Date.now() - 60_000),
+    });
+
+    async function resetOnce(password: string) {
+      const forgotRes = await forgot(
+        new Request("http://x/api/auth/forgot-password", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({ email: "dup.cook@example.com" }),
+        })
+      );
+      expect(forgotRes.status).toBe(200);
+      const rawToken = new URL(
+        (sendPasswordResetEmail.mock.calls.at(-1)![0] as { url: string }).url
+      ).searchParams.get("token")!;
+      const resetRes = await reset(
+        new Request("http://x/api/auth/reset-password", {
+          method: "POST",
+          headers: { "content-type": "application/json" },
+          body: JSON.stringify({
+            email: "dup.cook@example.com",
+            token: rawToken,
+            password,
+          }),
+        })
+      );
+      expect(resetRes.status).toBe(200);
+    }
+
+    await resetOnce("second-pass-2");
+    await expect(
+      authorizeCredentials({
+        email: "dup.cook@example.com",
+        password: "second-pass-2",
+      })
+    ).resolves.toMatchObject({ id: "u-dup-lower", role: "cook" });
+
+    await db
+      .update(users)
+      .set({ role: "viewer" })
+      .where(eq(users.id, "u-dup-lower"));
+
+    await resetOnce("third-pass-3");
+    await expect(
+      authorizeCredentials({
+        email: "dup.cook@example.com",
+        password: "third-pass-3",
+      })
+    ).resolves.toMatchObject({ id: "u-dup-lower", role: "viewer" });
+
+    const leftover = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(eq(users.id, "u-legacy-mixed"));
+    expect(leftover[0]?.role).toBe("viewer");
   });
 
   it("registers ADMIN_EMAIL as viewer until reset proves the inbox", async () => {

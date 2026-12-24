@@ -163,6 +163,75 @@ describe("duplicate email content merge", () => {
       role: "cook",
       name: "Legacy Cook",
     });
+
+    const leftover = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(eq(users.id, "u-legacy"));
+    expect(leftover[0]?.role).toBe("viewer");
+  });
+
+  it("does not restore a leftover cook role after the survivor was demoted", async () => {
+    const { db, users } = await import("@/lib/db");
+    const { mergeDuplicateEmailAccounts } = await import(
+      "@/lib/auth/duplicate-email-content"
+    );
+
+    await db.insert(users).values([
+      {
+        id: "u-survivor",
+        email: "cook@example.com",
+        name: "Cook",
+        role: "viewer",
+        passwordHash: "hash",
+      },
+      {
+        id: "u-legacy",
+        email: "Cook@Example.COM",
+        name: "Legacy Cook",
+        role: "cook",
+        passwordHash: null,
+      },
+    ]);
+
+    const survivor = {
+      id: "u-survivor",
+      email: "cook@example.com",
+      role: "viewer" as const,
+      name: "Cook",
+      image: null,
+    };
+    const sibling = {
+      id: "u-legacy",
+      email: "Cook@Example.COM",
+      role: "cook" as const,
+      name: "Legacy Cook",
+      image: null,
+    };
+
+    await mergeDuplicateEmailAccounts(survivor, [sibling]);
+
+    await db
+      .update(users)
+      .set({ role: "viewer" })
+      .where(eq(users.id, "u-survivor"));
+
+    const leftoverAfterMerge = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(eq(users.id, "u-legacy"));
+    expect(leftoverAfterMerge[0]?.role).toBe("viewer");
+
+    await mergeDuplicateEmailAccounts(
+      { ...survivor, role: "viewer" },
+      [{ ...sibling, role: leftoverAfterMerge[0]!.role as "viewer" }]
+    );
+
+    const afterSecondMerge = await db
+      .select({ role: users.role })
+      .from(users)
+      .where(eq(users.id, "u-survivor"));
+    expect(afterSecondMerge[0]?.role).toBe("viewer");
   });
 
   it("keeps the survivor review when both rows reviewed the same recipe", async () => {

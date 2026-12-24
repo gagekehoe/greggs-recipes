@@ -135,6 +135,9 @@ export async function POST(request: Request) {
         // Inbox proven via the shared reset token — mark verified on siblings
         // too so leftover Auth.js rows are not stuck unverified forever.
         emailVerified: passwordUpdatedAt,
+        // Privileges already copied onto the survivor. Leaving cook/admin/owner
+        // on this passwordless id lets a later reset undo a People demotion.
+        role: "viewer",
       })
       .where(eq(users.id, row.id));
     await db.delete(sessions).where(eq(sessions.userId, row.id));
