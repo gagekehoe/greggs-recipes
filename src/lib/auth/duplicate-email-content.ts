@@ -36,7 +36,8 @@ export function strongerRole(a: Role, b: Role): Role {
  *
  * Reset already strips the sibling password, so anything still keyed on that
  * id is unreachable after login. Unique (recipeId, userId) conflicts keep the
- * survivor's row and drop the sibling's.
+ * survivor's row and drop the sibling's. The leftover user row is demoted to
+ * viewer so a later reset cannot copy cook/admin/owner back onto the survivor.
  */
 export async function reassignOwnedContent(
   fromUserId: string,
@@ -148,6 +149,10 @@ export async function reassignOwnedContent(
 /**
  * After picking the password-reset survivor, fold leftover case-variant rows
  * into it so login does not strand recipes or drop cook/admin privileges.
+ *
+ * Leftover rows stay in the table (passwordless, for the unique-email leftover
+ * path) but MUST be demoted to viewer. Otherwise a later reset re-reads the
+ * sibling's cook/admin/owner role and undoes a People demotion of the live id.
  */
 export async function mergeDuplicateEmailAccounts(
   survivor: DuplicateEmailAccount,
@@ -168,6 +173,10 @@ export async function mergeDuplicateEmailAccounts(
       nextImage = sibling.image;
     }
     await reassignOwnedContent(sibling.id, survivor.id);
+    await db
+      .update(users)
+      .set({ role: "viewer" })
+      .where(eq(users.id, sibling.id));
   }
 
   const roleChanged = nextRole !== survivor.role;

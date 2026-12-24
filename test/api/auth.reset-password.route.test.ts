@@ -242,6 +242,7 @@ describe("POST /api/auth/reset-password", () => {
         passwordHash: null,
         passwordUpdatedAt: expect.any(Date),
         emailVerified: expect.any(Date),
+        role: "viewer",
       })
     );
     expect(deleteWhere).toHaveBeenCalledTimes(2);
