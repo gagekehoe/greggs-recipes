@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { canonicalDirectoryRows } from "@/lib/auth/password";
 import { canWriteRecipes, isRole } from "@/lib/auth/roles";
 import { getSessionUser } from "@/lib/auth/session";
 import { db, isDatabaseConfigured, users } from "@/lib/db";
@@ -25,25 +26,25 @@ export async function GET() {
     );
   }
 
-  const rows = await db
+  const rows = (await db
     .select({
       id: users.id,
       name: users.name,
       email: users.email,
       role: users.role,
+      passwordHash: users.passwordHash,
     })
     .from(users)
-    .orderBy(users.email);
+    .orderBy(users.email)) as Array<{
+    id: string;
+    name: string | null;
+    email: string;
+    role: string;
+    passwordHash: string | null;
+  }>;
 
   return NextResponse.json({
-    users: (
-      rows as Array<{
-        id: string;
-        name: string | null;
-        email: string;
-        role: string;
-      }>
-    ).map((row) => ({
+    users: canonicalDirectoryRows(rows).map((row) => ({
       id: row.id,
       name: row.name,
       email: row.email,
