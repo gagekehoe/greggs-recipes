@@ -1,4 +1,9 @@
 import { and, eq, isNotNull, or } from "drizzle-orm";
+import {
+  normalizeEmail,
+  pickCanonicalEmailSurvivor,
+  sqlEmailEqualsNormalized,
+} from "@/lib/auth/password";
 import type { RecipeViewAccess } from "@/lib/auth/roles";
 import { isRole } from "@/lib/auth/roles";
 import {
@@ -161,14 +166,44 @@ export async function addUserShare(
   }
 
   const existingUser = await db
-    .select({ id: users.id, name: users.name, email: users.email })
+    .select({
+      id: users.id,
+      name: users.name,
+      email: users.email,
+      passwordHash: users.passwordHash,
+    })
     .from(users)
     .where(eq(users.id, userId))
     .limit(1);
   const target = existingUser[0] as
-    | { id: string; name: string | null; email: string }
+    | {
+        id: string;
+        name: string | null;
+        email: string;
+        passwordHash: string | null;
+      }
     | undefined;
   if (!target) {
+    throw new Error("User not found");
+  }
+
+  // Leftover mixed-case Auth.js rows stay in `user` after reset. Sharing with
+  // that id does nothing for the signed-in survivor until the next Forgot
+  // password rewrites recipe_share.userId onto them (or restores a grant the
+  // author already revoked on the live id).
+  const emailMatches = (await db
+    .select({
+      id: users.id,
+      email: users.email,
+      passwordHash: users.passwordHash,
+    })
+    .from(users)
+    .where(sqlEmailEqualsNormalized(users.email, normalizeEmail(target.email)))) as Array<{
+    id: string;
+    email: string;
+    passwordHash: string | null;
+  }>;
+  if (pickCanonicalEmailSurvivor(emailMatches).id !== userId) {
     throw new Error("User not found");
   }
 

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  canonicalDirectoryRows,
   hashPassword,
   normalizeEmail,
   pickCanonicalEmailSurvivor,
@@ -54,5 +55,39 @@ describe("password helpers", () => {
         { id: "u-m", email: "z@x.com", passwordHash: null },
       ]).id
     ).toBe("u-m");
+  });
+
+  it("hides leftover mixed-case siblings from the share directory", () => {
+    expect(
+      canonicalDirectoryRows([
+        {
+          id: "u-legacy",
+          email: "Cook@example.com",
+          passwordHash: null,
+        },
+        {
+          id: "u-live",
+          email: "cook@example.com",
+          passwordHash: "hash",
+        },
+        {
+          id: "u-mom",
+          email: "mom@example.com",
+          passwordHash: "hash",
+        },
+      ]).map((row) => row.id)
+    ).toEqual(["u-live", "u-mom"]);
+  });
+
+  it("keeps a passwordless-only inbox in the share directory", () => {
+    expect(
+      canonicalDirectoryRows([
+        {
+          id: "u-magic",
+          email: "Legacy@example.com",
+          passwordHash: null,
+        },
+      ]).map((row) => row.id)
+    ).toEqual(["u-magic"]);
   });
 });
